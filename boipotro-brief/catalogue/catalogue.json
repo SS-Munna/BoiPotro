@@ -1,0 +1,90 @@
+[
+  {
+    "id": "monsoon",
+    "title": "The Monsoon Letters",
+    "author": "Boi Potro",
+    "alias": null,
+    "language": "English",
+    "genres": [
+      "Mystery",
+      "Family stories",
+      "Fiction"
+    ],
+    "description": "A student finds her mother’s handwriting on a rain-soaked envelope at Sadarghat. The address leads her to a family story she has never heard.",
+    "printPriceTaka": 260,
+    "ebookPriceTaka": 90,
+    "printStock": 8,
+    "status": "published",
+    "originalReadingFile": "monsoon.txt"
+  },
+  {
+    "id": "gitanjali",
+    "title": "Gitanjali",
+    "author": "Rabindranath Tagore",
+    "alias": "গীতাঞ্জলি",
+    "language": "Bangla",
+    "genres": [
+      "Poetry",
+      "Classics"
+    ],
+    "description": "Gitanjali, 'an offering of songs', is the book of devotional poems by Rabindranath Tagore published in Bangla in 1910. Tagore's own English prose versions, Song Offerings (1912), drawn mainly from it and from Naivedya and Kheya, won him the Nobel Prize in Literature in 1913. The poems look for the divine in everyday life, nature, work and death.",
+    "printPriceTaka": 220,
+    "ebookPriceTaka": null,
+    "printStock": 6,
+    "status": "published",
+    "originalReadingFile": null
+  },
+  {
+    "id": "sultana",
+    "title": "Sultana’s Dream",
+    "author": "Rokeya Sakhawat Hossain",
+    "alias": "সুলতানার স্বপ্ন",
+    "language": "English",
+    "genres": [
+      "Sci-fi",
+      "Classics",
+      "Fiction"
+    ],
+    "description": "One night Sultana dreams that a woman she takes for her friend leads her into Ladyland, where women run the country with science, men keep to the house and the streets are safe. Solar ovens, cloud-gathering machines and flying cars make war unnecessary. Rokeya Sakhawat Hossain's 1905 story, written in English, is one of the earliest feminist science fiction stories.",
+    "printPriceTaka": 280,
+    "ebookPriceTaka": null,
+    "printStock": 12,
+    "status": "published",
+    "originalReadingFile": null
+  },
+  {
+    "id": "pather",
+    "title": "Pather Panchali",
+    "author": "Bibhutibhushan Bandyopadhyay",
+    "alias": "পথের পাঁচালী",
+    "language": "Bangla",
+    "genres": [
+      "Family stories",
+      "Fiction",
+      "Classics"
+    ],
+    "description": "In the village of Nischindipur, the children Apu and Durga grow up in a poor Brahmin household: their dreamy father Harihar, their anxious mother Sarbajaya and the old aunt Indir Thakrun. Stolen fruit, the first sight of a train, rain and festivals are interwoven with hunger, loss and leaving home. Bibhutibhushan's 1929 novel became Satyajit Ray's first film (1955).",
+    "printPriceTaka": 350,
+    "ebookPriceTaka": null,
+    "printStock": 4,
+    "status": "published",
+    "originalReadingFile": null
+  },
+  {
+    "id": "platform-seven",
+    "title": "Platform Seven",
+    "author": "Boi Potro",
+    "alias": null,
+    "language": "English",
+    "genres": [
+      "Mystery",
+      "Fiction"
+    ],
+    "description": "A student at Kamalapur station finds two tickets issued to the same passenger on the same morning.",
+    "printPriceTaka": 190,
+    "ebookPriceTaka": 75,
+    "printStock": 5,
+    "status": "draft",
+    "originalReadingFile": "platform-seven.txt"
+  }
+]

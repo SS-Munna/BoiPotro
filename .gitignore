@@ -61,6 +61,8 @@ app.*.map.json
 
 # Not part of the submitted source code
 /.claude/
-/boipotro-brief/
+/boipotro-brief/*
+!/boipotro-brief/catalogue/
+!/boipotro-brief/assets/
 /report/PRIVATE-*
 /upload-parts/
