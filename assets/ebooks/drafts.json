@@ -1,0 +1,77 @@
+[
+  {
+    "id": "gitanjali-song-offerings",
+    "file": "gitanjali-song-offerings.txt",
+    "title": "Gitanjali: Song Offerings",
+    "alias": "",
+    "author": "Rabindranath Tagore",
+    "language": "English",
+    "genres": [
+      "Poetry",
+      "Classics"
+    ],
+    "ebookPriceTaka": 60,
+    "description": "Tagore’s own English prose versions of 103 songs of devotion, first published in 1912 with an introduction by W. B. Yeats. The book led to his Nobel Prize in Literature in 1913.",
+    "rights": "Public domain (first published 1912). Text from Wikisource."
+  },
+  {
+    "id": "the-crescent-moon",
+    "file": "the-crescent-moon.txt",
+    "title": "The Crescent Moon",
+    "alias": "",
+    "author": "Rabindranath Tagore",
+    "language": "English",
+    "genres": [
+      "Poetry",
+      "Children"
+    ],
+    "ebookPriceTaka": 50,
+    "description": "Prose poems about childhood, translated into English by Tagore himself in 1913, mostly from his Bangla collection Shishu. Told in the voices of children and mothers, they are full of games, boats, rain, imagined adventures and the tenderness between parent and child.",
+    "rights": "Public domain (first published 1913). Text from Wikisource."
+  },
+  {
+    "id": "alice-in-wonderland",
+    "file": "alice-in-wonderland.txt",
+    "title": "Alice’s Adventures in Wonderland",
+    "alias": "",
+    "author": "Lewis Carroll",
+    "language": "English",
+    "genres": [
+      "Children",
+      "Classics"
+    ],
+    "ebookPriceTaka": 70,
+    "description": "Alice follows a white rabbit down a hole into a world of riddles, a mad tea party and a furious Queen of Hearts. Text of the 1866 edition.",
+    "rights": "Public domain (first published 1865). Text from Wikisource."
+  },
+  {
+    "id": "the-jungle-book",
+    "file": "the-jungle-book.txt",
+    "title": "The Jungle Book",
+    "alias": "",
+    "author": "Rudyard Kipling",
+    "language": "English",
+    "genres": [
+      "Children",
+      "Adventure"
+    ],
+    "ebookPriceTaka": 80,
+    "description": "Rudyard Kipling's 1894 collection. Mowgli, a boy raised by wolves, learns the Law of the Jungle from Baloo the bear and Bagheera the panther and must face the tiger Shere Khan. The book also includes 'Rikki-Tikki-Tavi', about a brave mongoose, 'The White Seal' and 'Toomai of the Elephants'.",
+    "rights": "Public domain (first published 1894). Text from Wikisource."
+  },
+  {
+    "id": "dakghar",
+    "file": "dakghar.txt",
+    "title": "Dakghar",
+    "alias": "ডাকঘর",
+    "author": "Rabindranath Tagore",
+    "language": "Bangla",
+    "genres": [
+      "Classics",
+      "Fiction"
+    ],
+    "ebookPriceTaka": 50,
+    "description": "Amal, an orphan adopted by Madhav, is ill and forbidden by the doctor to go outside. From his window he talks to everyone who passes: the dairyman, the watchman, the flower girl Sudha and the village headman, and he begins to wait for a letter from the King. Tagore's short play (1912) is simple, luminous and was famously staged by Janusz Korczak's orphans in the Warsaw Ghetto in 1942.",
+    "rights": "Public domain (first published 1912). Text from Bangla Wikisource."
+  }
+]

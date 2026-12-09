@@ -1,0 +1,5 @@
+<!-- Pre-Android 8 launcher icon: cobalt square with the spine mark. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/boipotro_cobalt" />
+    <item android:drawable="@drawable/boipotro_book" />
+</layer-list>

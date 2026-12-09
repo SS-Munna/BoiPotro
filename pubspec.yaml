@@ -1,0 +1,37 @@
+name: boipotro
+description: A Bangla and English bookstore and e-book reader.
+publish_to: none
+version: 1.1.1+3
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cloud_firestore: ^7.2.0
+  cloud_functions: ^7.1.0
+  file_picker: ^13.4.0
+  firebase_ai: ^5.2.0
+  firebase_app_check: ^0.5.2
+  firebase_auth: ^7.1.0
+  firebase_core: ^5.2.0
+  firebase_storage: ^14.1.0
+  firebase_crashlytics: ^6.1.0
+  google_fonts: ^9.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/
+    - assets/covers/
+    - assets/authors/
+    - assets/publishers/
+    - assets/payments/

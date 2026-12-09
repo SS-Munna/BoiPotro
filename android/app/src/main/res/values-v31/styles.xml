@@ -1,0 +1,7 @@
+<resources>
+    <style name="LaunchTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/boipotro_cobalt</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/boipotro_book</item>
+        <item name="android:windowBackground">@color/boipotro_cobalt</item>
+    </style>
+</resources>
