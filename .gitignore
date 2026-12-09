@@ -66,3 +66,7 @@ app.*.map.json
 !/boipotro-brief/assets/
 /report/PRIVATE-*
 /upload-parts/
+
+report/Demo-Video-Shot-List.md
+report/PRIVATE-*
+report/assets/panels/

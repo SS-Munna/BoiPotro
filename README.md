@@ -2,11 +2,7 @@
 
 **Group 11** · CSC460 Multimedia Systems / CSE464 Mobile Application Development · Section 2 · Independent University, Bangladesh · Autumn 2026 · Submitted to Md. Abu Kaoser
 
-| Member | Student ID | Area |
-|---|---|---|
-| Solaiman Munna | 2111315 | App setup and Firebase connection, accounts and privacy, home, catalogue and search, book page, For You and reading assistant, My Library and e-reader, আড্ডা, staff tools, admin dashboard and catalogue management, project report |
-| Asif Ahmed | 2221602 | Cart, checkout, demo payments, orders, sell-back and pre-loved copies |
-| Arnob Datta | 2221684 | Security rules, Cloud Functions (server checks), form validation and tests |
+Team: Solaiman Munna (2111315), Asif Ahmed (2221602), Arnob Datta (2221684)
 
 The project report and slides are in [`report/`](report/).
 
