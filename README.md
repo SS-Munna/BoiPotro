@@ -4,9 +4,9 @@
 
 | Member | Student ID | Area |
 |---|---|---|
-| Solaiman Munna | 2111315 | Home, catalogue and search, book page, For You and reading assistant, My Library and e-reader, আড্ডা, staff tools (stock, discounts, coupons and campaigns), project report |
+| Solaiman Munna | 2111315 | App setup and Firebase connection, accounts and privacy, home, catalogue and search, book page, For You and reading assistant, My Library and e-reader, আড্ডা, staff tools, admin dashboard and catalogue management, project report |
 | Asif Ahmed | 2221602 | Cart, checkout, demo payments, orders, sell-back and pre-loved copies |
-| Arnob Datta | 2221684 | Firebase setup, accounts and roles, security rules, Cloud Functions, admin dashboard and catalogue management, tests |
+| Arnob Datta | 2221684 | Security rules, Cloud Functions (server checks), form validation and tests |
 
 The project report and slides are in [`report/`](report/).
 
