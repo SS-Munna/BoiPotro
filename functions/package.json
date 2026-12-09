@@ -1,0 +1,20 @@
+{
+  "name": "boipotro-backend",
+  "private": true,
+  "version": "1.0.0",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "check": "node --check index.js && node --check src/common.js && node --check src/domain.js && node --check src/catalogue.js && node --check src/commerce.js && node --check src/accounts.js && node --check scripts/bootstrap.js",
+    "test": "node --test test/domain.test.js",
+    "test:emulator": "node --test --test-timeout=420000 test/emulator.test.js",
+    "seed": "node scripts/bootstrap.js --seed-only",
+    "bootstrap": "node scripts/bootstrap.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.0.0"
+  }
+}

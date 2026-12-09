@@ -1,0 +1,731 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owner(uid) { return signedIn() && request.auth.uid == uid; }
+    function access(uid) {
+      return /databases/$(database)/documents/access/$(uid);
+    }
+    function active(uid) {
+      return !exists(/databases/$(database)/documents/deletionJobs/$(uid))
+        && (!exists(access(uid)) || get(access(uid)).data.suspended == false);
+    }
+    function administrator() {
+      return signedIn()
+        && active(request.auth.uid)
+        && get(/databases/$(database)/documents/config/store).data.adminUid == request.auth.uid
+        && get(access(request.auth.uid)).data.role == 'admin';
+    }
+    function staff() {
+      return signedIn()
+        && active(request.auth.uid) && get(access(request.auth.uid)).data.role == 'staff';
+    }
+    function manager() { return administrator() || staff(); }
+    function entitlement(uid, bookId) {
+      return exists(/databases/$(database)/documents/users/$(uid)/library/$(bookId));
+    }
+    function optionalString(data, field, upper) {
+      return !data.keys().hasAny([field]) || (data[field] is string && data[field].size() <= upper);
+    }
+    function optionalTime(data, field) {
+      return !data.keys().hasAny([field]) || (data[field] is timestamp && data[field] <= request.time);
+    }
+    function readingAnchor(data) {
+      return data.anchor is int && data.anchor >= 0 && data.anchor <= 100000
+        && (!data.keys().hasAny(['chapter']) || (data.chapter is int && data.chapter >= 0))
+        && (!data.keys().hasAny(['paragraph']) || (data.paragraph is int && data.paragraph >= 0));
+    }
+
+    match /books/{bookId} {
+      allow get, list: if resource.data.status == 'published' || manager();
+    }
+    match /categories/{categoryId} {
+      allow get, list: if resource.data.active == true || manager();
+    }
+    match /access/{uid} {
+      allow get: if owner(uid) || administrator();
+      allow list: if administrator();
+    }
+    match /users/{uid} {
+      allow get: if owner(uid) || administrator();
+      allow list: if administrator();
+      allow create, update: if owner(uid) && active(uid)
+        && request.resource.data.keys().hasOnly(['displayName', 'locale', 'phone', 'updatedAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0 && request.resource.data.displayName.size() <= 100
+        && (!request.resource.data.keys().hasAny(['locale']) || request.resource.data.locale in ['English', 'Bangla'])
+        && optionalString(request.resource.data, 'phone', 40)
+        && optionalTime(request.resource.data, 'updatedAt');
+
+      match /cart/{bookId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && active(uid)
+          && get(/databases/$(database)/documents/books/$(bookId)).data.status == 'published'
+          && get(/databases/$(database)/documents/books/$(bookId)).data.printPrice is int
+          && request.resource.data.keys().hasOnly(['quantity', 'updatedAt'])
+          && request.resource.data.quantity is int
+          && request.resource.data.quantity > 0 && request.resource.data.quantity <= 20
+          && optionalTime(request.resource.data, 'updatedAt');
+      }
+      match /library/{bookId} {
+        allow read: if owner(uid) && active(uid);
+      }
+      match /progress/{bookId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && active(uid) && entitlement(uid, bookId)
+          && request.resource.data.keys().hasOnly(['anchor', 'chapter', 'paragraph', 'version', 'updatedAt'])
+          && readingAnchor(request.resource.data) && optionalString(request.resource.data, 'version', 128)
+          && optionalTime(request.resource.data, 'updatedAt');
+      }
+      match /bookmarks/{markId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && active(uid)
+          && request.resource.data.keys().hasOnly(['bookId', 'anchor', 'chapter', 'paragraph', 'version', 'label', 'createdAt'])
+          && request.resource.data.bookId is string && entitlement(uid, request.resource.data.bookId)
+          && readingAnchor(request.resource.data) && optionalString(request.resource.data, 'label', 150)
+          && optionalString(request.resource.data, 'version', 128)
+          && optionalTime(request.resource.data, 'createdAt');
+      }
+      match /settings/reading {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && active(uid)
+          && request.resource.data.keys().hasOnly(['genres', 'languages', 'responseLanguage', 'fontSize', 'theme', 'updatedAt'])
+          && (!request.resource.data.keys().hasAny(['genres'])
+            || (request.resource.data.genres is list && request.resource.data.genres.size() <= 20))
+          && (!request.resource.data.keys().hasAny(['languages'])
+            || (request.resource.data.languages is list && request.resource.data.languages.size() <= 2
+              && request.resource.data.languages.toSet().hasOnly(['English', 'Bangla'])))
+          && (!request.resource.data.keys().hasAny(['fontSize'])
+            || (request.resource.data.fontSize is number && request.resource.data.fontSize >= 12 && request.resource.data.fontSize <= 40))
+          && (!request.resource.data.keys().hasAny(['responseLanguage']) || request.resource.data.responseLanguage in ['English', 'Bangla'])
+          && optionalString(request.resource.data, 'theme', 20)
+          && optionalTime(request.resource.data, 'updatedAt');
+      }
+    }
+    match /staffApplications/{uid} {
+      allow get: if owner(uid) || administrator();
+      allow list: if administrator();
+    }
+    match /orders/{orderId} {
+      allow get, list: if (signedIn() && resource.data.uid == request.auth.uid)
+        || administrator() || (resource.data.kind in ['print','preloved'] && staff());
+    }
+    match /inventory/{bookId} { allow read: if manager(); }
+    match /reports/{reportId} { allow read: if administrator(); }
+    match /config/store {
+      allow get: if administrator();
+    }
+    // A reader can ask for their account to be deleted. The request locks the
+    // account at once (see active()) and the owner completes the deletion.
+    match /deletionJobs/{uid} {
+      allow get: if owner(uid) || administrator();
+      allow list: if administrator();
+      allow create: if owner(uid)
+        && request.resource.data.keys().hasOnly(['requestedAt', 'email'])
+        && request.resource.data.requestedAt == request.time
+        && request.resource.data.email == request.auth.token.get('email', '');
+      allow update: if administrator() && resource.data.get('finishedAt', null) == null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['finishedAt'])
+        && request.resource.data.finishedAt == request.time;
+    }
+    // Append-only record of staff and owner actions. Nobody can edit or delete it.
+    match /audit/{entryId} {
+      allow get, list: if administrator();
+      allow create: if manager()
+        && request.resource.data.keys().hasOnly(['actorUid', 'action', 'target', 'from', 'to', 'createdAt'])
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.action is string && request.resource.data.action.size() <= 40
+        && request.resource.data.target is string && request.resource.data.target.size() <= 160
+        && optionalString(request.resource.data, 'from', 40)
+        && optionalString(request.resource.data, 'to', 40);
+    }
+    // One new order per customer per minute, so nobody can hold all stock with unpaid orders.
+    match /orderThrottle/{uid} {
+      allow get: if owner(uid);
+      allow create, update: if owner(uid) && active(uid)
+        && request.resource.data.keys().hasOnly(['updatedAt', 'orderId'])
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.orderId is string
+        && !exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId))
+        && existsAfter(/databases/$(database)/documents/orders/$(request.resource.data.orderId))
+        && (resource == null || resource.data.updatedAt + duration.value(1, 'm') <= request.time);
+    }
+    function protectedUid(uid) {
+      return exists(/databases/$(database)/documents/config/store)
+        && get(/databases/$(database)/documents/config/store).data.get('adminUid','') == uid;
+    }
+    function application(uid) { return /databases/$(database)/documents/staffApplications/$(uid); }
+    function roleOf(uid) { return exists(access(uid)) ? get(access(uid)).data.role : 'customer'; }
+    function staffTransition(a,b) {
+      return (a == 'pending' && b in ['approved','rejected'])
+        || (a == 'approved' && b in ['suspended','revoked'])
+        || (a == 'suspended' && b in ['approved','revoked']);
+    }
+    function matchesStaffAccess(uid, status) {
+      let next = getAfter(access(uid)).data;
+      return next.role == (status == 'revoked' ? 'customer' : 'staff') &&
+        next.suspended == (status == 'suspended') && next.updatedAt == request.time;
+    }
+    function applicationFields(uid, d) {
+      return d.keys().hasOnly(['uid','displayName','email','motivation','status','updatedAt','submittedAt'])
+        && d.uid == uid && d.email == request.auth.token.email && d.status == 'pending'
+        && d.updatedAt == request.time && d.submittedAt == request.time
+        && d.motivation is string && d.motivation.size() >= 1 && d.motivation.size() <= 2000
+        && d.displayName is string && d.displayName.size() <= 100;
+    }
+    match /access/{uid} {
+      allow create, update: if administrator() && !protectedUid(uid)
+        && roleOf(uid) != 'admin'
+        && request.resource.data.keys().hasOnly(['role','suspended','updatedAt'])
+        && request.resource.data.updatedAt == request.time && request.resource.data.suspended is bool
+        && ((roleOf(uid) == 'customer' && request.resource.data.role == 'customer')
+          || (exists(application(uid)) &&
+              getAfter(application(uid)).data.status in ['approved','suspended','revoked']
+              && getAfter(application(uid)).data.reviewedBy == request.auth.uid
+              && getAfter(application(uid)).data.updatedAt == request.time
+              && staffTransition(get(application(uid)).data.status, getAfter(application(uid)).data.status)
+              && matchesStaffAccess(uid, getAfter(application(uid)).data.status)));
+    }
+    match /staffApplications/{uid} {
+      allow create: if owner(uid) && roleOf(uid) == 'customer' && active(uid)
+        && applicationFields(uid,request.resource.data);
+      allow update: if (owner(uid) && active(uid) && roleOf(uid) == 'customer'
+        && ((resource.data.status in ['rejected','withdrawn'] && applicationFields(uid,request.resource.data))
+          || (resource.data.status == 'pending' && request.resource.data.status == 'withdrawn'
+              && request.resource.data.updatedAt == request.time
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']))))
+        || (administrator() && !protectedUid(uid)
+          && staffTransition(resource.data.status,request.resource.data.status)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','reviewedBy'])
+          && request.resource.data.reviewedBy == request.auth.uid && request.resource.data.updatedAt == request.time
+          && (request.resource.data.status == 'rejected' ||
+            ((resource.data.status != 'pending' || active(uid)) && matchesStaffAccess(uid,request.resource.data.status))));
+    }
+    function price(d, key) {
+      return d.get(key,null) == null || (d[key] is int && d[key] > 0 && d[key] <= 1000000000);
+    }
+    // A staff discount: never more than half off, with an end date.
+    function validSale(d) {
+      return d.get('salePrice', null) == null
+        || (d.salePrice is int && d.get('printPrice', null) is int
+          && d.salePrice < d.printPrice && d.salePrice * 2 >= d.printPrice
+          && d.get('saleKind', 'regular') in ['regular','special','wishlist']
+          && d.get('saleWord', '') is string && d.get('saleWord', '').size() <= 16
+          && d.get('saleId', '') is string && d.get('saleId', '').size() <= 64
+          && d.saleEnds is timestamp && d.get('saleStarts', d.saleEnds) is timestamp);
+    }
+    function onSale(b) {
+      return b.get('salePrice', null) is int && b.get('saleEnds', null) is timestamp
+        && b.saleEnds > request.time && b.get('saleStarts', request.time) <= request.time;
+    }
+    function validBook(id, d) {
+      return d.keys().hasOnly(['title','author','alias','authorAlias','authorBio','description','language',
+          'genres','categoryIds','rights','printPrice','ebookPrice','printStock','status','hasEbook',
+          'digitalVersion','coverPath','readingGuide','assistantAllowed','featured','popular',
+          'normalizedTitle','normalizedAuthor','normalizedAlias','createdAt','updatedAt','publishedAt',
+          'stockOrder','stockIndex','salePrice','saleKind','saleWord','saleStarts','saleEnds','saleId'])
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 180
+        && d.author is string && d.author.size() > 0 && d.author.size() <= 160
+        && d.language in ['Bangla','English'] && d.status in ['draft','published','archived']
+        && d.genres is list && d.genres.size() > 0 && d.genres.size() <= 10
+        && d.description is string && d.description.size() > 0 && d.description.size() <= 5000
+        && d.rights is string && d.rights.size() > 0 && d.rights.size() <= 1000
+        && price(d,'printPrice') && price(d,'ebookPrice')
+        && (d.get('printPrice',null) != null || d.get('ebookPrice',null) != null)
+        && d.printStock is int && d.printStock >= 0 && d.printStock <= 100000
+        && d.get('readingGuide', '') is string && d.get('readingGuide', '').size() <= 800
+        && d.get('assistantAllowed', false) is bool
+        && (d.get('printPrice',null) != null || d.printStock == 0)
+        && validSale(d)
+        && (d.status != 'published' || (d.publishedAt is timestamp &&
+          (d.get('ebookPrice',null) == null || existsAfter(editionFile(id,d.digitalVersion)))))
+        && d.updatedAt == request.time;
+    }
+    match /books/{id} {
+      allow create: if manager() && validBook(id,request.resource.data);
+      allow update: if manager() && (validBook(id,request.resource.data)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
+          && request.resource.data.status in ['draft','archived'] && request.resource.data.updatedAt == request.time));
+    }
+    match /categories/{id} {
+      allow create, update: if manager() && request.resource.data.keys().hasOnly(['name','active','createdAt','updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 60 && request.resource.data.active is bool
+        && request.resource.data.updatedAt == request.time
+        && (!exists(/databases/$(database)/documents/categories/$(id)) || resource.data.name == request.resource.data.name);
+    }
+    match /catalogueCovers/{id} {
+      allow get: if manager() || get(/databases/$(database)/documents/books/$(resource.data.bookId)).data.status == 'published'
+        || (signedIn() && active(request.auth.uid) && entitlement(request.auth.uid,resource.data.bookId));
+      allow create: if manager() && request.resource.data.keys().hasOnly(['bookId','bytes'])
+        && request.resource.data.bookId is string
+        && existsAfter(/databases/$(database)/documents/books/$(request.resource.data.bookId))
+        && request.resource.data.bytes is bytes
+        && request.resource.data.bytes.size() > 0 && request.resource.data.bytes.size() <= 700000;
+    }
+    match /reports/{id} {
+      allow create: if signedIn() && active(request.auth.uid)
+        && request.resource.data.keys().hasOnly(['uid','reason','text','bookId','status','createdAt'])
+        && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 1 && request.resource.data.reason.size() <= 500
+        && optionalString(request.resource.data,'text',1500)
+        && (request.resource.data.bookId == null || request.resource.data.bookId is string)
+        && getAfter(/databases/$(database)/documents/reportThrottle/$(request.auth.uid)).data.reportId == id
+        && getAfter(/databases/$(database)/documents/reportThrottle/$(request.auth.uid)).data.updatedAt == request.time;
+      allow update: if administrator() && resource.data.status == 'open' && request.resource.data.status == 'resolved'
+        && request.resource.data.resolvedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','resolvedAt']);
+    }
+    match /reportThrottle/{uid} {
+      allow create, update: if owner(uid) && active(uid)
+        && request.resource.data.keys().hasOnly(['updatedAt','reportId']) && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/reports/$(request.resource.data.reportId)).data.uid == uid
+        && (!exists(/databases/$(database)/documents/reportThrottle/$(uid)) ||
+          resource.data.updatedAt + duration.value(30,'s') <= request.time);
+    }
+    // For the hosted academic demonstration only. Validate both sides of every
+    // stock change. At most three independent titles fit the transaction rule
+    // read budget once the user's active state has been checked.
+    function checkoutBook(id) {
+      return /databases/$(database)/documents/books/$(id);
+    }
+    function checkoutOrder(id) {
+      return /databases/$(database)/documents/orders/$(id);
+    }
+    function libraryEntry(uid, id) {
+      return /databases/$(database)/documents/users/$(uid)/library/$(id);
+    }
+    function editionFile(id, version) {
+      return /databases/$(database)/documents/bookFiles/$(id)/versions/$(version);
+    }
+    function validLineStock(orderId, lines, index, cancelling) {
+      let line = lines[index];
+      let path = checkoutBook(line.bookId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return line.keys().hasOnly(['bookId','title','unitPrice','quantity'])
+        && line.quantity is int && line.quantity >= 1 && line.quantity <= 20
+        && (cancelling || (before.status == 'published' && before.title == line.title
+            && line.unitPrice is int && line.unitPrice > 0
+            && (before.printPrice == line.unitPrice
+              || (onSale(before) && before.salePrice == line.unitPrice
+                && (before.get('saleKind', 'regular') != 'wishlist'
+                  || exists(/databases/$(database)/documents/users/$(request.auth.uid)/wishlist/$(line.bookId)))))))
+        && after.stockOrder == orderId && after.stockIndex == index
+        && after.printStock >= 0
+        && after.printStock == before.printStock + (cancelling ? line.quantity : -line.quantity);
+    }
+    function checkStock(orderId, lines, cancelling) {
+      return lines is list && lines.size() >= 1 && lines.size() <= 3
+        && validLineStock(orderId, lines, 0, cancelling)
+        && (lines.size() < 2 || validLineStock(orderId, lines, 1, cancelling))
+        && (lines.size() < 3 || validLineStock(orderId, lines, 2, cancelling));
+    }
+    function extension(lines, index) {
+      return lines.size() > index ? lines[index].quantity * lines[index].unitPrice : 0;
+    }
+    function validAddress(address) {
+      return address is map && address.keys().hasOnly(['name','phone','address'])
+        && address.name is string && address.name.size() >= 2 && address.name.size() <= 100
+        && address.phone is string && address.phone.matches('^[+0-9০-৯ ()-]{7,24}$')
+        && address.address is string && address.address.size() >= 8 && address.address.size() <= 250;
+    }
+    // bKash and SSLCommerz are simulated in this university demo: no money moves,
+    // and they work only while the owner keeps allowDemoPurchases on.
+    function demoPayments() {
+      return get(/databases/$(database)/documents/config/store).data.get('allowDemoPurchases', false) == true;
+    }
+    function demoPaymentRef(o) {
+      return o.get('paymentRef', '') is string && o.get('paymentRef', '').matches('^DEMO-[A-F0-9]{12}$');
+    }
+    function validPayment(o) {
+      return (o.payment == 'cash-on-delivery' && o.get('paymentStatus', 'due') == 'due' && !o.keys().hasAny(['paymentRef']))
+        || (o.payment in ['bkash','sslcommerz'] && o.get('paymentStatus', null) == 'paid'
+          && demoPaymentRef(o) && demoPayments());
+    }
+    function validPrintOrder(id, o) {
+      return o.keys().hasOnly(['uid','kind','payment','paymentStatus','paymentRef','items','subtotal','delivery','total','deliveryAddress','status','createdAt','updatedAt','coupon','discount','gift'])
+        && o.kind == 'print' && o.status == 'pending' && validPayment(o)
+        && getAfter(/databases/$(database)/documents/orderThrottle/$(request.auth.uid)).data.orderId == id
+        && validAddress(o.deliveryAddress) && checkStock(id, o.items, false)
+        && o.subtotal is int && o.delivery is int && o.total is int
+        && o.subtotal == extension(o.items,0) + extension(o.items,1) + extension(o.items,2)
+        && (o.get('coupon', null) == null
+          ? (!o.keys().hasAny(['discount','gift']) && o.delivery == 6000 && o.total == o.subtotal + o.delivery)
+          : (o.coupon is string && o.discount is int && o.discount >= 0
+            && o.total == o.subtotal - o.discount + o.delivery
+            && getAfter(/databases/$(database)/documents/users/$(o.uid)/coupons/$(o.coupon)).data.orderId == id));
+    }
+    function couponPath(code) {
+      return /databases/$(database)/documents/coupons/$(code);
+    }
+    // A coupon is used once per reader. The order names the code; the reader's
+    // marker (created in the same transaction, so only once) checks the code
+    // against the order; the coupon's use count goes up by one.
+    function couponFits(code, id, o) {
+      let c = get(couponPath(code)).data;
+      let after = getAfter(couponPath(code)).data;
+      let discount = c.kind == 'percent' ? math.floor(o.subtotal * c.value / 100)
+        : (c.kind == 'amount' ? (c.value < o.subtotal ? c.value : o.subtotal) : 0);
+      return o.uid == request.auth.uid && o.kind == 'print' && o.coupon == code
+        && c.active == true && c.startsAt <= request.time && c.endsAt > request.time
+        && o.subtotal >= c.minOrder && c.used < c.limit && after.used == c.used + 1 && after.lastOrder == id
+        && (c.audience == 'everyone' || (c.audience == 'reader' && c.uid == o.uid)
+          || (c.audience == 'first' && !exists(/databases/$(database)/documents/orderThrottle/$(o.uid))))
+        && o.discount == discount
+        && o.delivery == (c.kind == 'delivery' ? 0 : 6000)
+        && (c.kind == 'gift' ? o.get('gift', null) == c.gift : !o.keys().hasAny(['gift']))
+        && o.total == o.subtotal - o.discount + o.delivery;
+    }
+    function prelovedPath(id) {
+      return /databases/$(database)/documents/preloved/$(id);
+    }
+    // One checked second-hand copy, marked sold in the same transaction.
+    function validPrelovedOrder(id, o) {
+      let line = o.items[0];
+      let copy = get(prelovedPath(line.copyId)).data;
+      let after = getAfter(prelovedPath(line.copyId)).data;
+      return o.keys().hasOnly(['uid','kind','payment','paymentStatus','paymentRef','items','subtotal','delivery','total','deliveryAddress','status','createdAt','updatedAt'])
+        && o.kind == 'preloved' && o.status == 'pending' && validPayment(o)
+        && validAddress(o.deliveryAddress) && o.items is list && o.items.size() == 1
+        && line.keys().hasOnly(['copyId','bookId','title','unitPrice','quantity']) && line.quantity == 1
+        && copy.status == 'available' && copy.price == line.unitPrice
+        && copy.bookId == line.bookId && copy.title == line.title
+        && after.status == 'sold' && after.orderId == id
+        && o.subtotal == line.unitPrice && o.delivery == 6000 && o.total == o.subtotal + o.delivery;
+    }
+    function validDigitalOrder(id, o) {
+      let line = o.items[0];
+      let b = get(checkoutBook(line.bookId)).data;
+      let receipt = getAfter(libraryEntry(o.uid,line.bookId)).data;
+      return demoPayments()
+        && o.keys().hasOnly(['uid','kind','payment','paymentStatus','paymentRef','items','subtotal','delivery','total','status','createdAt','updatedAt'])
+        && o.kind == 'ebook' && o.status == 'delivered'
+        && ((o.payment == 'simulated' && !o.keys().hasAny(['paymentStatus','paymentRef']))
+          || (o.payment in ['bkash','sslcommerz'] && o.get('paymentStatus', null) == 'paid' && demoPaymentRef(o)))
+        && o.items is list && o.items.size() == 1 && line.quantity == 1
+        && line.keys().hasOnly(['bookId','title','unitPrice','quantity','version'])
+        && b.status == 'published' && b.ebookPrice is int && b.ebookPrice > 0
+        && line.unitPrice == b.ebookPrice && line.title == b.title && line.version == b.digitalVersion
+        && exists(editionFile(line.bookId,line.version))
+        && o.subtotal == b.ebookPrice && o.total == o.subtotal && o.delivery == 0
+        && receipt.orderId == id && receipt.version == line.version;
+    }
+    function canTransition(before, after) {
+      return (before == 'pending' && after in ['confirmed','cancelled'])
+        || (before == 'confirmed' && after in ['processing','cancelled'])
+        || (before == 'processing' && after in ['shipped','cancelled'])
+        || (before == 'shipped' && after == 'delivered');
+    }
+    // Paid orders become refunded when cancelled; cash on delivery is paid on delivery.
+    function paymentAfter(old, next) {
+      let current = old.get('paymentStatus', null);
+      return next == 'cancelled' && current == 'paid' ? 'refunded'
+        : (next == 'delivered' && old.payment == 'cash-on-delivery' && current == 'due' ? 'paid' : current);
+    }
+    function validStatusChange(id, old, updated) {
+      return old.kind in ['print','preloved']
+        && updated.diff(old).affectedKeys().hasOnly(['status','updatedAt','paymentStatus'])
+        && updated.get('paymentStatus', null) == paymentAfter(old, updated.status)
+        && updated.updatedAt == request.time && canTransition(old.status,updated.status)
+        && ((owner(old.uid) && old.kind == 'print' && old.status == 'pending' && updated.status == 'cancelled')
+          || (manager() && existsAfter(/databases/$(database)/documents/audit/$('order-' + id + '-' + updated.status))))
+        && (updated.status != 'cancelled' || old.kind == 'preloved' || checkStock(id,old.items,true));
+    }
+    match /orders/{orderId} {
+      // An authenticated checkout may check a fresh random id before creating it.
+      allow get: if signedIn() && !exists(checkoutOrder(orderId));
+      allow create: if signedIn() && active(request.auth.uid)
+        && orderId.matches('^[a-f0-9]{36}$') && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+        && (request.resource.data.kind == 'print'
+          ? validPrintOrder(orderId,request.resource.data)
+          : (request.resource.data.kind == 'preloved'
+            ? validPrelovedOrder(orderId,request.resource.data) : validDigitalOrder(orderId,request.resource.data)));
+      allow update: if signedIn() && active(request.auth.uid)
+        && validStatusChange(orderId,resource.data,request.resource.data);
+    }
+    function pairedStockMove(id, before, after) {
+      let path = checkoutOrder(after.stockOrder);
+      let result = getAfter(path).data;
+      let index = after.stockIndex;
+      let item = result.items[index];
+      let cancelling = result.status == 'cancelled';
+      return after.diff(before).affectedKeys().hasOnly(['printStock','stockOrder','stockIndex'])
+        && index is int && index >= 0 && index < result.items.size()
+        && item.bookId == id && result.kind == 'print' && after.printStock is int && after.printStock >= 0
+        && ((result.status == 'pending' && !exists(path))
+          || (cancelling && get(path).data.status in ['pending','confirmed','processing']))
+        && after.printStock == before.printStock + (cancelling ? item.quantity : -item.quantity);
+    }
+    match /books/{id} {
+      allow update: if signedIn() && pairedStockMove(id,resource.data,request.resource.data);
+    }
+    function validLibraryGrant(uid, id, entry) {
+      let receipt = getAfter(checkoutOrder(entry.orderId)).data;
+      let b = get(checkoutBook(id)).data;
+      return !exists(checkoutOrder(entry.orderId)) && receipt.kind == 'ebook' && receipt.uid == uid
+        && receipt.items[0].bookId == id && receipt.items[0].version == entry.version
+        && entry.keys().hasOnly(['orderId','bookId','version','title','author','language','description','genres','coverPath','purchasedAt'])
+        && entry.bookId == id && entry.purchasedAt == request.time && entry.title == b.title && entry.author == b.author
+        && entry.language == b.get('language','English') && entry.description == b.get('description','')
+        && entry.genres == b.get('genres',[]) && entry.coverPath == b.get('coverPath','');
+    }
+    match /users/{uid}/library/{id} {
+      allow create: if owner(uid) && active(uid) && validLibraryGrant(uid,id,request.resource.data);
+    }
+    match /bookFiles/{id}/versions/{version} {
+      allow get: if manager() || (signedIn() && active(request.auth.uid)
+        && get(libraryEntry(request.auth.uid,id)).data.version == version);
+      allow create: if manager() && request.resource.data.keys().hasOnly(['text','assistantAllowed'])
+        && request.resource.data.text is string && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 800000 && request.resource.data.assistantAllowed is bool;
+      // Staff may turn excerpt sharing on or off. The edition text stays immutable.
+      allow update: if manager()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assistantAllowed'])
+        && request.resource.data.assistantAllowed is bool;
+    }
+
+  
+    // ------------------------------------------------------------------
+    // Shop v2: wishlist, demand, reviews, coupons, discounts, campaigns,
+    // home settings, আড্ডা posts, buyback and pre-loved copies.
+    function text(d, field, lower, upper) {
+      return d[field] is string && d[field].size() >= lower && d[field].size() <= upper;
+    }
+    function changed(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+    match /users/{uid}/wishlist/{bookId} {
+      allow read, delete: if owner(uid);
+      allow create, update: if owner(uid) && active(uid)
+        && request.resource.data.keys().hasOnly(['title','priceAtSave','wanted','savedAt'])
+        && text(request.resource.data, 'title', 1, 180)
+        && request.resource.data.priceAtSave is int && request.resource.data.priceAtSave >= 0
+        && request.resource.data.wanted is bool && request.resource.data.savedAt == request.time;
+    }
+    match /{path=**}/wishlist/{bookId} {
+      allow list: if manager();
+    }
+    match /users/{uid}/coupons/{code} {
+      allow get: if owner(uid);
+      allow create: if owner(uid) && active(uid)
+        && request.resource.data.keys().hasOnly(['orderId','usedAt'])
+        && request.resource.data.usedAt == request.time
+        && !exists(checkoutOrder(request.resource.data.orderId))
+        && couponFits(code, request.resource.data.orderId, getAfter(checkoutOrder(request.resource.data.orderId)).data);
+    }
+    match /users/{uid}/seen/{campaignId} {
+      allow read: if owner(uid);
+      allow create, update: if owner(uid)
+        && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+    }
+    match /settings/home {
+      allow get: if true;
+      allow create, update: if manager()
+        && request.resource.data.keys().hasOnly(['weekPickId','weekPickNote','updatedAt'])
+        && text(request.resource.data, 'weekPickId', 0, 128)
+        && text(request.resource.data, 'weekPickNote', 0, 300)
+        && request.resource.data.updatedAt == request.time;
+    }
+    // "I want this" on sold-out books: one want per reader, counted on the book's demand doc.
+    function wantPath(bookId) {
+      return /databases/$(database)/documents/demand/$(bookId)/wants/$(request.auth.uid);
+    }
+    function demandPath(bookId) {
+      return /databases/$(database)/documents/demand/$(bookId);
+    }
+    match /demand/{bookId} {
+      allow get, list: if true;
+      allow create, update: if signedIn() && active(request.auth.uid)
+        && request.resource.data.keys().hasOnly(['title','count','updatedAt','restockedAt'])
+        && text(request.resource.data, 'title', 1, 180)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.count is int && request.resource.data.count >= 0
+        && request.resource.data.get('restockedAt', null) == (resource == null ? null : resource.data.get('restockedAt', null))
+        && ((request.resource.data.count == (resource == null ? 0 : resource.data.count) + 1
+            && !exists(wantPath(bookId)) && existsAfter(wantPath(bookId)))
+          || (resource != null && request.resource.data.count == resource.data.count - 1
+            && exists(wantPath(bookId)) && !existsAfter(wantPath(bookId))));
+      allow update: if manager() && changed(['restockedAt','updatedAt'])
+        && request.resource.data.restockedAt == request.time && request.resource.data.updatedAt == request.time;
+      match /wants/{uid} {
+        allow get: if owner(uid) || manager();
+        allow list: if manager();
+        allow create: if owner(uid) && request.resource.data.keys().hasOnly(['createdAt'])
+          && request.resource.data.createdAt == request.time
+          && getAfter(demandPath(bookId)).data.count
+            == (exists(demandPath(bookId)) ? get(demandPath(bookId)).data.count : 0) + 1;
+        allow delete: if owner(uid)
+          && getAfter(demandPath(bookId)).data.count == get(demandPath(bookId)).data.count - 1;
+      }
+    }
+    // Star ratings and reviews, from readers who bought the book.
+    function boughtIn(o, uid, bookId) {
+      return o.uid == uid && o.kind in ['print','preloved'] && o.status != 'cancelled'
+        && (o.items[0].bookId == bookId
+          || (o.items.size() > 1 && o.items[1].bookId == bookId)
+          || (o.items.size() > 2 && o.items[2].bookId == bookId));
+    }
+    function validReview(bookId, uid, d) {
+      return d.keys().hasOnly(['uid','name','rating','text','spoiler','helpful','verified','orderId','createdAt','updatedAt'])
+        && d.uid == uid && text(d, 'name', 1, 100) && text(d, 'text', 0, 1500)
+        && d.rating is int && d.rating >= 1 && d.rating <= 5 && d.spoiler is bool
+        && d.helpful == (resource == null ? 0 : resource.data.helpful)
+        && d.updatedAt == request.time
+        && d.createdAt == (resource == null ? request.time : resource.data.createdAt)
+        && ((d.verified == 'ebook' && entitlement(uid, bookId) && !d.keys().hasAny(['orderId']))
+          || (d.verified == 'print' && d.orderId is string
+            && boughtIn(get(checkoutOrder(d.orderId)).data, uid, bookId)));
+    }
+    match /books/{bookId}/reviews/{uid} {
+      allow get, list: if true;
+      allow create, update: if owner(uid) && active(uid) && validReview(bookId, uid, request.resource.data);
+      allow delete: if owner(uid) || manager();
+      allow update: if signedIn() && active(request.auth.uid) && request.auth.uid != uid
+        && changed(['helpful']) && request.resource.data.helpful == resource.data.helpful + 1
+        && !exists(/databases/$(database)/documents/books/$(bookId)/reviews/$(uid)/helpful/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/books/$(bookId)/reviews/$(uid)/helpful/$(request.auth.uid));
+      match /helpful/{voter} {
+        allow get: if owner(voter);
+        allow create: if owner(voter) && voter != uid
+          && request.resource.data.keys().hasOnly(['createdAt']) && request.resource.data.createdAt == request.time
+          && getAfter(/databases/$(database)/documents/books/$(bookId)/reviews/$(uid)).data.helpful
+            == get(/databases/$(database)/documents/books/$(bookId)/reviews/$(uid)).data.helpful + 1;
+      }
+    }
+    function validCouponDoc(code, d) {
+      return code.matches('^[A-Z0-9-]{3,24}$')
+        && d.keys().hasOnly(['kind','value','gift','minOrder','audience','uid','limit','used','active','startsAt','endsAt','note','updatedAt','lastOrder'])
+        && d.kind in ['percent','amount','delivery','gift']
+        && d.value is int && d.value >= 0 && (d.kind != 'percent' || (d.value >= 1 && d.value <= 90))
+        && (d.kind != 'gift' || text(d, 'gift', 1, 80))
+        && d.minOrder is int && d.minOrder >= 0
+        && d.audience in ['everyone','first','reader'] && (d.audience != 'reader' || text(d, 'uid', 1, 128))
+        && d.limit is int && d.limit >= 1 && d.used is int && d.used >= 0
+        && d.active is bool && d.startsAt is timestamp && d.endsAt is timestamp
+        && text(d, 'note', 0, 200) && d.updatedAt == request.time;
+    }
+    match /coupons/{code} {
+      allow get: if signedIn();
+      allow list: if manager();
+      allow create, update: if manager() && validCouponDoc(code, request.resource.data);
+      allow update: if signedIn() && active(request.auth.uid) && changed(['used','lastOrder'])
+        && request.resource.data.used == resource.data.used + 1
+        && request.resource.data.lastOrder is string
+        && !exists(checkoutOrder(request.resource.data.lastOrder))
+        && getAfter(checkoutOrder(request.resource.data.lastOrder)).data.coupon == code
+        && getAfter(checkoutOrder(request.resource.data.lastOrder)).data.uid == request.auth.uid;
+    }
+    match /discounts/{id} {
+      allow read, write: if manager();
+    }
+    function validCampaign(d) {
+      return d.keys().hasOnly(['headline','kicker','body','button','tone','bookId','coupon','frequency','status','startsAt','endsAt','views','clicks','updatedAt'])
+        && text(d, 'headline', 1, 80) && text(d, 'kicker', 0, 60) && text(d, 'body', 0, 240)
+        && text(d, 'button', 1, 40) && d.tone in ['victory','green','marigold','ink']
+        && text(d, 'bookId', 0, 128) && text(d, 'coupon', 0, 24)
+        && d.frequency in ['once','daily','always'] && d.status in ['draft','live','ended']
+        && d.startsAt is timestamp && d.endsAt is timestamp
+        && d.views is int && d.clicks is int && d.updatedAt == request.time;
+    }
+    match /campaigns/{id} {
+      allow get, list: if resource.data.status == 'live' || manager();
+      allow create, update: if manager() && validCampaign(request.resource.data);
+      allow delete: if manager();
+      allow update: if signedIn() && resource.data.status == 'live'
+        && ((changed(['views']) && request.resource.data.views == resource.data.views + 1)
+          || (changed(['clicks']) && request.resource.data.clicks == resource.data.clicks + 1));
+    }
+    // আড্ডা: readers' posts, likes and replies. Staff can remove posts.
+    function postPath(id) {
+      return /databases/$(database)/documents/posts/$(id);
+    }
+    function validPost(d) {
+      return d.keys().hasOnly(['uid','name','kind','text','bookId','bookTitle','price','condition','likes','replies','status','createdAt'])
+        && d.uid == request.auth.uid && text(d, 'name', 1, 100)
+        && d.kind in ['talk','spoiler','sale','wanted'] && text(d, 'text', 1, 1000)
+        && optionalString(d, 'bookId', 128) && optionalString(d, 'bookTitle', 180)
+        && d.likes == 0 && d.replies == 0 && d.status == 'open' && d.createdAt == request.time
+        && (d.kind == 'sale'
+          ? (d.price is int && d.price > 0 && d.price <= 10000000 && d.condition in ['like-new','good','worn'])
+          : !d.keys().hasAny(['price','condition']));
+    }
+    match /posts/{id} {
+      allow get, list: if true;
+      allow create: if signedIn() && active(request.auth.uid) && validPost(request.resource.data);
+      allow update: if (owner(resource.data.uid) && changed(['status'])
+          && request.resource.data.status in ['open','sold','closed'])
+        || (manager() && changed(['status']) && request.resource.data.status in ['open','removed'])
+        || (signedIn() && changed(['replies']) && request.resource.data.replies == resource.data.replies + 1)
+        || (signedIn() && changed(['likes'])
+          && ((request.resource.data.likes == resource.data.likes + 1
+              && !exists(/databases/$(database)/documents/posts/$(id)/likes/$(request.auth.uid))
+              && existsAfter(/databases/$(database)/documents/posts/$(id)/likes/$(request.auth.uid)))
+            || (request.resource.data.likes == resource.data.likes - 1
+              && exists(/databases/$(database)/documents/posts/$(id)/likes/$(request.auth.uid))
+              && !existsAfter(/databases/$(database)/documents/posts/$(id)/likes/$(request.auth.uid)))));
+      match /likes/{uid} {
+        allow get: if owner(uid);
+        allow create: if owner(uid) && request.resource.data.keys().hasOnly(['createdAt'])
+          && request.resource.data.createdAt == request.time
+          && getAfter(postPath(id)).data.likes == get(postPath(id)).data.likes + 1;
+        allow delete: if owner(uid) && getAfter(postPath(id)).data.likes == get(postPath(id)).data.likes - 1;
+      }
+      match /replies/{replyId} {
+        allow get, list: if true;
+        allow create: if signedIn() && active(request.auth.uid)
+          && request.resource.data.keys().hasOnly(['uid','name','text','interested','createdAt'])
+          && request.resource.data.uid == request.auth.uid && text(request.resource.data, 'name', 1, 100)
+          && text(request.resource.data, 'text', 1, 600) && request.resource.data.interested is bool
+          && request.resource.data.createdAt == request.time
+          && getAfter(postPath(id)).data.replies == get(postPath(id)).data.replies + 1;
+        allow delete: if owner(resource.data.uid) || manager();
+      }
+    }
+    // Sell it back: the shop offers 40% of the new price; staff check the copy.
+    match /buyback/{id} {
+      allow get, list: if (signedIn() && resource.data.uid == request.auth.uid) || manager();
+      allow create: if signedIn() && active(request.auth.uid)
+        && request.resource.data.keys().hasOnly(['uid','name','bookId','title','condition','offer','payout','status','createdAt'])
+        && request.resource.data.uid == request.auth.uid && text(request.resource.data, 'name', 1, 100)
+        && request.resource.data.status == 'submitted' && request.resource.data.createdAt == request.time
+        && request.resource.data.condition in ['like-new','good','worn']
+        && request.resource.data.payout in ['credit','bkash']
+        && request.resource.data.bookId is string
+        && get(checkoutBook(request.resource.data.bookId)).data.status == 'published'
+        && get(checkoutBook(request.resource.data.bookId)).data.title == request.resource.data.title
+        && request.resource.data.offer == math.floor(get(checkoutBook(request.resource.data.bookId)).data.printPrice * 40 / 100);
+      allow update: if manager() && resource.data.status == 'submitted'
+        && changed(['status','decidedBy','decidedAt','credit','paymentRef'])
+        && request.resource.data.decidedBy == request.auth.uid && request.resource.data.decidedAt == request.time
+        && (request.resource.data.status == 'rejected'
+          || (request.resource.data.status == 'accepted' && existsAfter(prelovedPath(id))
+            && (resource.data.payout == 'bkash'
+              ? demoPaymentRef(request.resource.data)
+              : (getAfter(couponPath(request.resource.data.credit)).data.uid == resource.data.uid
+                && getAfter(couponPath(request.resource.data.credit)).data.value == resource.data.offer
+                && getAfter(couponPath(request.resource.data.credit)).data.limit == 1))));
+    }
+    match /preloved/{id} {
+      allow get, list: if true;
+      allow create: if manager()
+        && request.resource.data.keys().hasOnly(['bookId','title','price','condition','status','createdAt'])
+        && request.resource.data.status == 'available' && request.resource.data.createdAt == request.time
+        && request.resource.data.price is int && request.resource.data.price > 0
+        && request.resource.data.condition in ['like-new','good','worn']
+        && text(request.resource.data, 'title', 1, 180) && request.resource.data.bookId is string;
+      allow update: if manager() && changed(['status','price'])
+        && request.resource.data.status in ['available','withdrawn'] && request.resource.data.price is int;
+      allow update: if signedIn() && active(request.auth.uid) && resource.data.status == 'available'
+        && changed(['status','orderId','soldTo'])
+        && request.resource.data.status == 'sold' && request.resource.data.soldTo == request.auth.uid
+        && request.resource.data.orderId is string
+        && !exists(checkoutOrder(request.resource.data.orderId))
+        && getAfter(checkoutOrder(request.resource.data.orderId)).data.items[0].copyId == id;
+    }
+
+  }
+}

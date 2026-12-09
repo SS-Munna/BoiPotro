@@ -1,0 +1,36 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function access() {
+      return firestore.get(/databases/(default)/documents/access/$(request.auth.uid)).data;
+    }
+    function manager() {
+      return request.auth != null && (
+        (request.auth.token.get('storeRole', '') == 'staff' && access().role == 'staff' && access().suspended == false)
+        || (request.auth.token.get('storeRole', '') == 'admin' && access().role == 'admin' && access().suspended == false
+          && firestore.get(/databases/(default)/documents/config/store).data.adminUid == request.auth.uid)
+      );
+    }
+    function publishedCover(bookId, path) {
+      let book = firestore.get(/databases/(default)/documents/books/$(bookId)).data;
+      return book.status == 'published' && book.coverPath == path;
+    }
+    function purchasedCover(bookId, path) {
+      return request.auth != null
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)/library/$(bookId)).data.coverPath == path;
+    }
+    match /covers/{bookId}/{version} {
+      allow get: if manager() || publishedCover(bookId, 'covers/' + bookId + '/' + version)
+        || purchasedCover(bookId, 'covers/' + bookId + '/' + version);
+    }
+    match /staging/{uid}/{bookId}/{uploadId} {
+      allow create: if request.auth != null && uid == request.auth.uid && manager()
+        && request.resource.size > 0
+        && ((request.resource.size <= 5242880 && request.resource.contentType.matches('image/(png|jpeg|webp)'))
+          || (request.resource.size <= 400000 && request.resource.contentType == 'text/plain'));
+      allow delete: if request.auth != null && uid == request.auth.uid && manager();
+    }
+    // Protected bytes are returned only by the entitlement-checking callable.
+    match /protectedBooks/{bookId}/{version} { allow read, write: if false; }
+  }
+}

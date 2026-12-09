@@ -1,0 +1,119 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owner(uid) { return signedIn() && request.auth.uid == uid; }
+    function access(uid) {
+      return /databases/$(database)/documents/access/$(uid);
+    }
+    function active(uid) {
+      return !exists(/databases/$(database)/documents/deletionJobs/$(uid))
+        && (!exists(access(uid)) || get(access(uid)).data.suspended == false);
+    }
+    function administrator() {
+      return signedIn() && request.auth.token.get('storeRole', '') == 'admin'
+        && active(request.auth.uid)
+        && get(/databases/$(database)/documents/config/store).data.adminUid == request.auth.uid
+        && get(access(request.auth.uid)).data.role == 'admin';
+    }
+    function staff() {
+      return signedIn() && request.auth.token.get('storeRole', '') == 'staff'
+        && active(request.auth.uid) && get(access(request.auth.uid)).data.role == 'staff';
+    }
+    function manager() { return administrator() || staff(); }
+    function entitlement(uid, bookId) {
+      return exists(/databases/$(database)/documents/users/$(uid)/library/$(bookId));
+    }
+    function optionalString(data, field, upper) {
+      return !data.keys().hasAny([field]) || (data[field] is string && data[field].size() <= upper);
+    }
+    function optionalTime(data, field) {
+      return !data.keys().hasAny([field]) || (data[field] is timestamp && data[field] <= request.time);
+    }
+    function readingAnchor(data) {
+      return data.anchor is int && data.anchor >= 0 && data.anchor <= 100000
+        && (!data.keys().hasAny(['chapter']) || (data.chapter is int && data.chapter >= 0))
+        && (!data.keys().hasAny(['paragraph']) || (data.paragraph is int && data.paragraph >= 0));
+    }
+
+    match /books/{bookId} {
+      allow get, list: if resource.data.status == 'published' || manager();
+    }
+    match /categories/{categoryId} {
+      allow get, list: if resource.data.active == true || manager();
+    }
+    match /access/{uid} {
+      allow get: if owner(uid) || administrator();
+      allow list: if administrator();
+    }
+    match /users/{uid} {
+      allow get: if owner(uid) || administrator();
+      allow list: if administrator();
+      allow create, update: if owner(uid) && active(uid)
+        && request.resource.data.keys().hasOnly(['displayName', 'locale', 'phone', 'updatedAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0 && request.resource.data.displayName.size() <= 100
+        && (!request.resource.data.keys().hasAny(['locale']) || request.resource.data.locale in ['English', 'Bangla'])
+        && optionalString(request.resource.data, 'phone', 40)
+        && optionalTime(request.resource.data, 'updatedAt');
+
+      match /cart/{bookId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && active(uid)
+          && get(/databases/$(database)/documents/books/$(bookId)).data.status == 'published'
+          && get(/databases/$(database)/documents/books/$(bookId)).data.printPrice is int
+          && request.resource.data.keys().hasOnly(['quantity', 'updatedAt'])
+          && request.resource.data.quantity is int
+          && request.resource.data.quantity > 0 && request.resource.data.quantity <= 20
+          && optionalTime(request.resource.data, 'updatedAt');
+      }
+      match /library/{bookId} {
+        allow read: if owner(uid) && active(uid);
+      }
+      match /progress/{bookId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && active(uid) && entitlement(uid, bookId)
+          && request.resource.data.keys().hasOnly(['anchor', 'chapter', 'paragraph', 'version', 'updatedAt'])
+          && readingAnchor(request.resource.data) && optionalString(request.resource.data, 'version', 128)
+          && optionalTime(request.resource.data, 'updatedAt');
+      }
+      match /bookmarks/{markId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && active(uid)
+          && request.resource.data.keys().hasOnly(['bookId', 'anchor', 'chapter', 'paragraph', 'version', 'label', 'createdAt'])
+          && request.resource.data.bookId is string && entitlement(uid, request.resource.data.bookId)
+          && readingAnchor(request.resource.data) && optionalString(request.resource.data, 'label', 150)
+          && optionalString(request.resource.data, 'version', 128)
+          && optionalTime(request.resource.data, 'createdAt');
+      }
+      match /settings/reading {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && active(uid)
+          && request.resource.data.keys().hasOnly(['genres', 'languages', 'responseLanguage', 'fontSize', 'theme', 'updatedAt'])
+          && (!request.resource.data.keys().hasAny(['genres'])
+            || (request.resource.data.genres is list && request.resource.data.genres.size() <= 20))
+          && (!request.resource.data.keys().hasAny(['languages'])
+            || (request.resource.data.languages is list && request.resource.data.languages.size() <= 2
+              && request.resource.data.languages.toSet().hasOnly(['English', 'Bangla'])))
+          && (!request.resource.data.keys().hasAny(['fontSize'])
+            || (request.resource.data.fontSize is number && request.resource.data.fontSize >= 12 && request.resource.data.fontSize <= 40))
+          && (!request.resource.data.keys().hasAny(['responseLanguage']) || request.resource.data.responseLanguage in ['English', 'Bangla'])
+          && optionalString(request.resource.data, 'theme', 20)
+          && optionalTime(request.resource.data, 'updatedAt');
+      }
+    }
+    match /staffApplications/{uid} {
+      allow get: if owner(uid) || administrator();
+      allow list: if administrator();
+    }
+    match /orders/{orderId} {
+      allow get, list: if (signedIn() && resource.data.uid == request.auth.uid)
+        || administrator() || (resource.data.kind == 'print' && staff());
+    }
+    match /inventory/{bookId} { allow read: if manager(); }
+    match /reports/{reportId} { allow read: if administrator(); }
+    match /config/store {
+      allow get: if administrator();
+    }
+  }
+}

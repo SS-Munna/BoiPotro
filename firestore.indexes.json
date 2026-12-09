@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    { "collectionGroup": "books", "queryScope": "COLLECTION", "fields": [{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"publishedAt","order":"DESCENDING"}] },
+    { "collectionGroup": "books", "queryScope": "COLLECTION", "fields": [{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"language","order":"ASCENDING"},{"fieldPath":"publishedAt","order":"DESCENDING"}] },
+    { "collectionGroup": "books", "queryScope": "COLLECTION", "fields": [{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"categoryIds","arrayConfig":"CONTAINS"},{"fieldPath":"publishedAt","order":"DESCENDING"}] },
+    { "collectionGroup": "orders", "queryScope": "COLLECTION", "fields": [{"fieldPath":"uid","order":"ASCENDING"},{"fieldPath":"createdAt","order":"DESCENDING"}] },
+    { "collectionGroup": "orders", "queryScope": "COLLECTION", "fields": [{"fieldPath":"kind","order":"ASCENDING"},{"fieldPath":"createdAt","order":"DESCENDING"}] },
+    { "collectionGroup": "orders", "queryScope": "COLLECTION", "fields": [{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"createdAt","order":"DESCENDING"}] },
+    { "collectionGroup": "orders", "queryScope": "COLLECTION", "fields": [{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"subtotal","order":"ASCENDING"}] },
+    { "collectionGroup": "staffApplications", "queryScope": "COLLECTION", "fields": [{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"submittedAt","order":"DESCENDING"}] }
+  ],
+  "fieldOverrides": []
+}
