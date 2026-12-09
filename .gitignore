@@ -60,13 +60,7 @@ app.*.map.json
 /artifacts/qa/
 
 # Not part of the submitted source code
-/.claude/
 /boipotro-brief/*
 !/boipotro-brief/catalogue/
 !/boipotro-brief/assets/
-/report/PRIVATE-*
 /upload-parts/
-
-report/Demo-Video-Shot-List.md
-report/PRIVATE-*
-report/assets/panels/
